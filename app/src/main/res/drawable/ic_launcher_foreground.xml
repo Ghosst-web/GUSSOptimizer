@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Aro verde neón -->
+    <path
+        android:pathData="M54,22 A32,32 0 1,1 54,86 A32,32 0 1,1 54,22 Z"
+        android:strokeWidth="2.5"
+        android:strokeColor="#00E676"
+        android:fillColor="#00000000" />
+
+    <!-- Letra G en blanco -->
+    <path
+        android:pathData="M44,45 L41,42 L33,42 L29,46 L29,62 L33,66 L41,66 L45,62 L45,55 L38,55"
+        android:strokeWidth="4.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- Punto en verde neón -->
+    <path
+        android:pathData="M53,64 m-2.8,0 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0"
+        android:fillColor="#00E676" />
+
+    <!-- Letra O en verde neón -->
+    <path
+        android:pathData="M65,42 L74,42 L78,46 L78,62 L74,66 L65,66 L61,62 L61,46 Z"
+        android:strokeWidth="4.8"
+        android:strokeColor="#00E676"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>
