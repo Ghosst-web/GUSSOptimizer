@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -53,16 +54,17 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, 28)
         }
 
-        val btnStart = Button(this).apply {
-            text = "Activar Botón Flotante"
-            setOnClickListener { checkPermissionsAndStart() }
-        }
-
-        val btnStop = Button(this).apply {
-            text = "Desactivar Botón Flotante"
+        val btnRamNow = Button(this).apply {
+            text = "⚡ Limpiar RAM Ahora"
             setOnClickListener {
-                stopService(Intent(this@MainActivity, FloatingService::class.java))
-                Toast.makeText(this@MainActivity, "Botón flotante desactivado", Toast.LENGTH_SHORT).show()
+                if (!hasUsageStatsPermission()) {
+                    Toast.makeText(this@MainActivity, "Activa 'Acceso de uso' primero", Toast.LENGTH_SHORT).show()
+                    startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    return@setOnClickListener
+                }
+                val msg = FloatingService.cleanRam(this@MainActivity)
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                updateStatus()
             }
         }
 
@@ -83,6 +85,20 @@ class MainActivity : Activity() {
             }
         }
 
+        val btnStart = Button(this).apply {
+            text = "Activar Botón Flotante"
+            setOnClickListener { checkPermissionsAndStart() }
+        }
+
+        val btnStop = Button(this).apply {
+            text = "Desactivar Botón Flotante"
+            setOnClickListener {
+                CacheCleanerService.instance?.hideFloatingButton()
+                stopService(Intent(this@MainActivity, FloatingService::class.java))
+                Toast.makeText(this@MainActivity, "Botón flotante desactivado", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         val btnAccessibility = Button(this).apply {
             text = "Activar Permiso Accesibilidad (Caché Auto)"
             setOnClickListener {
@@ -100,9 +116,10 @@ class MainActivity : Activity() {
         layout.addView(title)
         layout.addView(ramText)
         layout.addView(statusText)
+        layout.addView(btnRamNow)
+        layout.addView(btnCache)
         layout.addView(btnStart)
         layout.addView(btnStop)
-        layout.addView(btnCache)
         layout.addView(btnAccessibility)
         layout.addView(btnUsage)
 
@@ -130,6 +147,21 @@ class MainActivity : Activity() {
     }
 
     private fun checkPermissionsAndStart() {
+        if (!hasUsageStatsPermission()) {
+            Toast.makeText(this, "Activa 'Acceso de uso' para LiteOpt", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            return
+        }
+
+        // Si Accesibilidad está activa, usa overlay de accesibilidad (infalible sobre juegos)
+        val cleaner = CacheCleanerService.instance
+        if (cleaner != null) {
+            stopService(Intent(this, FloatingService::class.java))
+            cleaner.showFloatingButton()
+            return
+        }
+
+        // Respaldo con FloatingService normal
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Activa 'Mostrar sobre otras apps' para LiteOpt", Toast.LENGTH_LONG).show()
             val intent = Intent(
@@ -140,22 +172,21 @@ class MainActivity : Activity() {
             return
         }
 
-        if (!hasUsageStatsPermission()) {
-            Toast.makeText(this, "Activa 'Acceso de uso' para LiteOpt", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            return
-        }
-
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+        ) {
             requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 100)
         }
 
         try {
             val serviceIntent = Intent(this, FloatingService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val component = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent)
             } else {
                 startService(serviceIntent)
+            }
+            if (component == null) {
+                Toast.makeText(this, "Error: FloatingService no está en AndroidManifest.xml", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) {
             Toast.makeText(this, "Error al iniciar: ${e.message}", Toast.LENGTH_LONG).show()
