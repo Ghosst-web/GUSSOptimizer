@@ -16,6 +16,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -33,9 +34,18 @@ class FloatingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startForegroundNotification()
-        createFloatingWidget()
+        try {
+            startForegroundNotification()
+            createFloatingWidget()
+            Toast.makeText(this, "✅ Botón flotante activado", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Error botón flotante: ${e.message}", Toast.LENGTH_LONG).show()
+            stopSelf()
+        }
     }
+
+    private fun dp(value: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
 
     private fun startForegroundNotification() {
         val channelId = "lite_opt_channel"
@@ -65,41 +75,52 @@ class FloatingService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val bg = GradientDrawable().apply {
-            setColor(Color.parseColor("#CC1E1E1E"))
-            cornerRadius = 40f
-            setStroke(2, Color.parseColor("#00E676"))
+            setColor(Color.parseColor("#E61A1A1A"))
+            cornerRadius = dp(24f).toFloat()
+            setStroke(dp(1.5f), Color.parseColor("#00E676"))
         }
 
         floatingView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = bg
-            setPadding(18, 10, 18, 10)
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
         }
 
         val handleDrag = TextView(this).apply {
-            text = "⠿ "
-            textSize = 16f
-            setTextColor(Color.GRAY)
+            text = "⠿"
+            textSize = 18f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(4f), dp(4f), dp(8f), dp(4f))
         }
 
         val btnRam = TextView(this).apply {
-            text = "⚡RAM"
-            textSize = 13f
+            text = "⚡ RAM"
+            textSize = 14f
             setTextColor(Color.parseColor("#00E676"))
-            setPadding(12, 6, 16, 6)
+            setPadding(dp(8f), dp(6f), dp(12f), dp(6f))
             setOnClickListener { cleanRamNow() }
         }
 
         val btnCache = TextView(this).apply {
             text = "🧹"
-            textSize = 14f
-            setPadding(10, 6, 10, 6)
+            textSize = 16f
+            setPadding(dp(8f), dp(6f), dp(6f), dp(6f))
             setOnClickListener {
-                val i = Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val cleaner = CacheCleanerService.instance
+                if (cleaner != null) {
+                    cleaner.startCleaning(this@FloatingService)
+                } else {
+                    Toast.makeText(
+                        this@FloatingService,
+                        "Activa LiteOpt en Accesibilidad para limpieza automática",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(i)
                 }
-                startActivity(i)
             }
         }
 
@@ -107,16 +128,23 @@ class FloatingService : Service() {
         floatingView.addView(btnRam)
         floatingView.addView(btnCache)
 
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 40
-            y = 200
+            x = dp(16f)
+            y = dp(120f)
         }
 
         var initialX = 0
@@ -187,7 +215,9 @@ class FloatingService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         if (::floatingView.isInitialized) {
-            windowManager.removeView(floatingView)
+            try {
+                windowManager.removeView(floatingView)
+            } catch (_: Exception) {}
         }
     }
 }
