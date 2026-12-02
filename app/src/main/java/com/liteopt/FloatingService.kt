@@ -27,21 +27,59 @@ import android.widget.Toast
 
 class FloatingService : Service() {
 
-    private lateinit var windowManager: WindowManager
-    private lateinit var floatingView: LinearLayout
+    private var windowManager: WindowManager? = null
+    private var floatingView: LinearLayout? = null
+
+    companion object {
+        fun cleanRam(context: Context): String {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val beforeInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(beforeInfo)
+
+            val foregroundPkg = getForegroundPackage(context)
+            val packages = context.packageManager.getInstalledApplications(0)
+            var killedCount = 0
+
+            for (app in packages) {
+                val isSystem = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                if (!isSystem && app.packageName != context.packageName && app.packageName != foregroundPkg) {
+                    am.killBackgroundProcesses(app.packageName)
+                    killedCount++
+                }
+            }
+
+            System.gc()
+
+            val afterInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(afterInfo)
+            val freedMb = ((afterInfo.availMem - beforeInfo.availMem) / (1024 * 1024)).coerceAtLeast(0)
+            val freeNowMb = afterInfo.availMem / (1024 * 1024)
+
+            return "⚡ +${freedMb}MB liberados | Libre: ${freeNowMb}MB ($killedCount apps)"
+        }
+
+        private fun getForegroundPackage(context: Context): String? {
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val now = System.currentTimeMillis()
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 60_000, now)
+            return stats?.maxByOrNull { it.lastTimeUsed }?.packageName
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onCreate() {
-        super.onCreate()
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             startForegroundNotification()
-            createFloatingWidget()
-            Toast.makeText(this, "✅ Botón flotante activado", Toast.LENGTH_SHORT).show()
+            if (floatingView == null) {
+                createFloatingWidget()
+                Toast.makeText(this, "✅ Botón flotante activado", Toast.LENGTH_SHORT).show()
+            }
         } catch (e: Exception) {
             Toast.makeText(this, "Error botón flotante: ${e.message}", Toast.LENGTH_LONG).show()
             stopSelf()
         }
+        return START_STICKY
     }
 
     private fun dp(value: Float): Int =
@@ -72,7 +110,8 @@ class FloatingService : Service() {
     }
 
     private fun createFloatingWidget() {
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        windowManager = wm
 
         val bg = GradientDrawable().apply {
             setColor(Color.parseColor("#E61A1A1A"))
@@ -80,7 +119,7 @@ class FloatingService : Service() {
             setStroke(dp(1.5f), Color.parseColor("#00E676"))
         }
 
-        floatingView = LinearLayout(this).apply {
+        val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = bg
@@ -99,7 +138,10 @@ class FloatingService : Service() {
             textSize = 14f
             setTextColor(Color.parseColor("#00E676"))
             setPadding(dp(8f), dp(6f), dp(12f), dp(6f))
-            setOnClickListener { cleanRamNow() }
+            setOnClickListener {
+                val msg = cleanRam(this@FloatingService)
+                Toast.makeText(this@FloatingService, msg, Toast.LENGTH_SHORT).show()
+            }
         }
 
         val btnCache = TextView(this).apply {
@@ -124,9 +166,9 @@ class FloatingService : Service() {
             }
         }
 
-        floatingView.addView(handleDrag)
-        floatingView.addView(btnRam)
-        floatingView.addView(btnCache)
+        container.addView(handleDrag)
+        container.addView(btnRam)
+        container.addView(btnCache)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -164,60 +206,24 @@ class FloatingService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     params.x = initialX + (event.rawX - initialTouchX).toInt()
                     params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    windowManager.updateViewLayout(floatingView, params)
+                    wm.updateViewLayout(container, params)
                     true
                 }
                 else -> false
             }
         }
 
-        windowManager.addView(floatingView, params)
-    }
-
-    private fun cleanRamNow() {
-        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val beforeInfo = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(beforeInfo)
-
-        val foregroundPkg = getForegroundPackage()
-        val packages = packageManager.getInstalledApplications(0)
-        var killedCount = 0
-
-        for (app in packages) {
-            val isSystem = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            if (!isSystem && app.packageName != packageName && app.packageName != foregroundPkg) {
-                am.killBackgroundProcesses(app.packageName)
-                killedCount++
-            }
-        }
-
-        System.gc()
-
-        val afterInfo = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(afterInfo)
-        val freedMb = ((afterInfo.availMem - beforeInfo.availMem) / (1024 * 1024)).coerceAtLeast(0)
-        val freeNowMb = afterInfo.availMem / (1024 * 1024)
-
-        Toast.makeText(
-            this,
-            "⚡ +${freedMb}MB liberados | Libre: ${freeNowMb}MB ($killedCount apps)",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    private fun getForegroundPackage(): String? {
-        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val now = System.currentTimeMillis()
-        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 60_000, now)
-        return stats?.maxByOrNull { it.lastTimeUsed }?.packageName
+        wm.addView(container, params)
+        floatingView = container
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        if (::floatingView.isInitialized) {
+        floatingView?.let {
             try {
-                windowManager.removeView(floatingView)
+                windowManager?.removeView(it)
             } catch (_: Exception) {}
         }
+        floatingView = null
     }
 }
