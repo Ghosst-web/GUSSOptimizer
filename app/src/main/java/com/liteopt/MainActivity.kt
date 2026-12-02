@@ -15,10 +15,12 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
 
     private lateinit var ramText: TextView
+    private lateinit var statusText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +43,14 @@ class MainActivity : Activity() {
             textSize = 15f
             setTextColor(Color.parseColor("#80CBC4"))
             gravity = Gravity.CENTER
-            setPadding(0, 24, 0, 36)
+            setPadding(0, 16, 0, 12)
+        }
+
+        statusText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 28)
         }
 
         val btnStart = Button(this).apply {
@@ -53,18 +62,36 @@ class MainActivity : Activity() {
             text = "Desactivar Botón Flotante"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, FloatingService::class.java))
+                Toast.makeText(this@MainActivity, "Botón flotante desactivado", Toast.LENGTH_SHORT).show()
             }
         }
 
         val btnCache = Button(this).apply {
-            text = "Abrir Limpiador de Almacenamiento / Caché"
+            text = "🧹 Limpiar Caché Automático"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
+                val cleaner = CacheCleanerService.instance
+                if (cleaner != null) {
+                    cleaner.startCleaning(this@MainActivity)
+                } else {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Primero activa 'LiteOpt' en Accesibilidad",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
+        }
+
+        val btnAccessibility = Button(this).apply {
+            text = "Activar Permiso Accesibilidad (Caché Auto)"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
 
         val btnUsage = Button(this).apply {
-            text = "Permiso de Uso (Para no cerrar tu juego)"
+            text = "Permiso de Uso (No cerrar tu juego)"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }
@@ -72,31 +99,39 @@ class MainActivity : Activity() {
 
         layout.addView(title)
         layout.addView(ramText)
+        layout.addView(statusText)
         layout.addView(btnStart)
         layout.addView(btnStop)
         layout.addView(btnCache)
+        layout.addView(btnAccessibility)
         layout.addView(btnUsage)
 
         setContentView(layout)
-        updateRamText()
+        updateStatus()
     }
 
     override fun onResume() {
         super.onResume()
-        updateRamText()
+        updateStatus()
     }
 
-    private fun updateRamText() {
+    private fun updateStatus() {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
         val availMb = info.availMem / (1024 * 1024)
         val totalMb = info.totalMem / (1024 * 1024)
         ramText.text = "RAM libre: $availMb MB / $totalMb MB"
+
+        val overlayOk = if (Settings.canDrawOverlays(this)) "✅" else "❌"
+        val usageOk = if (hasUsageStatsPermission()) "✅" else "❌"
+        val accOk = if (CacheCleanerService.instance != null) "✅" else "❌"
+        statusText.text = "Flotante: $overlayOk  |  Uso: $usageOk  |  Caché Auto: $accOk"
     }
 
     private fun checkPermissionsAndStart() {
         if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Activa 'Mostrar sobre otras apps' para LiteOpt", Toast.LENGTH_LONG).show()
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
@@ -106,6 +141,7 @@ class MainActivity : Activity() {
         }
 
         if (!hasUsageStatsPermission()) {
+            Toast.makeText(this, "Activa 'Acceso de uso' para LiteOpt", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             return
         }
@@ -114,11 +150,15 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 100)
         }
 
-        val serviceIntent = Intent(this, FloatingService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent)
-        } else {
-            startService(serviceIntent)
+        try {
+            val serviceIntent = Intent(this, FloatingService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Error al iniciar: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
